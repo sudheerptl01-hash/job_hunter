@@ -188,14 +188,12 @@ kubectl get ingress -n "${NAMESPACE}"
 # docker push "${FRONTEND_IMAGE}"
 
 # ------------------------------------------------------------------
-# GitLab / Jenkins notes
+# GitHub Actions notes
 # ------------------------------------------------------------------
 #
-# GitLab CI pipeline file:
-#   .gitlab-ci.yml
+# Workflow file:
+#   .github/workflows/ci-cd.yml
 #
-# Jenkins pipeline file:
-#   Jenkinsfile
-#
-# Both are already scaffolded in this repo. Configure the same secrets there
-# that you used above for Kubernetes and Artifact Registry.
+# Add the matching GitHub repository secrets before pushing to main
+# if you want Artifact Registry image pushes and the GKE rollout to run
+# automatically.

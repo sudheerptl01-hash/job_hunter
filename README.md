@@ -49,7 +49,7 @@ User accounts are stored in the application database through SQLAlchemy, and pas
 ### Deployment
 
 - Vercel for the frontend
-- Docker + Google Cloud Run for the backend
+- Docker + GKE for the backend
 - GitHub Actions for CI/CD
 
 ## Architecture
@@ -384,7 +384,7 @@ Notes:
 ### Backend
 
 - Build the Docker image from the repo root
-- Deploy to Cloud Run
+- Deploy to GKE
 - Use:
   - a managed SQL database via `DATABASE_URL`
   - hosted Qdrant via `QDRANT_URL`
@@ -392,14 +392,15 @@ Notes:
 
 ### CI/CD
 
-GitHub Actions already runs:
+GitHub Actions now handles the full CI/CD path:
 
 - backend tests
 - backend bytecode compilation
 - frontend build
 - backend Docker build
+- frontend Docker build
 - optional Vercel deploy
-- optional Cloud Run deploy
+- optional GKE deploy
 
 ## Provider Strategy
 
@@ -477,53 +478,38 @@ kubectl create secret generic resumelift-secrets \
   --from-literal=GOOGLE_CLIENT_SECRET=replace-me
 ```
 
-## CI/CD Options
+## CI/CD
 
-The repo now includes three deployment paths:
+The repo now uses GitHub Actions as the single CI/CD path in `.github/workflows/ci-cd.yml`.
 
-- GitHub Actions in `.github/workflows/ci-cd.yml`
-- GitLab CI in `.gitlab-ci.yml`
-- Jenkins pipeline in `Jenkinsfile`
-
-### GitLab CI
-
-The GitLab pipeline:
+The workflow:
 
 - runs backend tests
-- builds the frontend
-- builds backend and frontend images
-- pushes both images to Artifact Registry
-- deploys to GKE
+- compiles backend Python modules
+- lints and builds the frontend
+- verifies both Dockerfiles build cleanly
+- on `main`, builds and pushes backend and frontend images to Artifact Registry
+- on `main`, deploys the Kubernetes manifests to GKE
 
-Expected GitLab variables include:
+Configure these GitHub repository secrets before enabling deployment:
 
-- `GCP_SERVICE_ACCOUNT_KEY`
 - `GCP_PROJECT_ID`
 - `GAR_LOCATION`
 - `GAR_REPOSITORY`
 - `GKE_CLUSTER_NAME`
 - `GKE_REGION`
+- `GCP_SERVICE_ACCOUNT`
+- `GCP_WORKLOAD_IDENTITY_PROVIDER`
 - `JWT_SECRET_KEY`
 - `NEXTAUTH_SECRET`
 - `GOOGLE_API_KEY`
 - `GOOGLE_GENERATIVE_AI_API_KEY`
 - `GOOGLE_CLIENT_ID`
 - `GOOGLE_CLIENT_SECRET`
-
-### Jenkins
-
-The Jenkins pipeline:
-
-- runs backend tests
-- builds the frontend
-- builds and pushes both images
-- deploys to GKE with `kubectl`
-
-You will need Jenkins credentials configured for:
-
-- GCP service account JSON
-- project and registry identifiers
-- Kubernetes deploy secrets
+- `STRIPE_SECRET_KEY`
+- `STRIPE_WEBHOOK_SECRET`
+- `STRIPE_PRO_PRICE_ID`
+- `STRIPE_PREMIUM_PRICE_ID`
 
 ## Verification
 
