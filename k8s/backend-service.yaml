@@ -1,0 +1,12 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: resumelift-backend
+  namespace: resumelift
+spec:
+  selector:
+    app: resumelift-backend
+  ports:
+    - name: http
+      port: 80
+      targetPort: 8080

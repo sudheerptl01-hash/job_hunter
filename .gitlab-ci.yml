@@ -1,0 +1,89 @@
+stages:
+  - test
+  - build
+  - deploy
+
+variables:
+  PYTHON_VERSION: "3.11"
+  NODE_VERSION: "20"
+  BACKEND_IMAGE_NAME: "resumelift-backend"
+  FRONTEND_IMAGE_NAME: "resumelift-frontend"
+  DOCKER_TLS_CERTDIR: ""
+
+backend_test:
+  stage: test
+  image: python:${PYTHON_VERSION}
+  before_script:
+    - pip install uv
+    - uv pip install --system -r backend/requirements.txt
+    - uv pip install --system pytest httpx
+  script:
+    - pytest backend/tests
+    - python -m compileall backend/app backend/tests
+
+frontend_build:
+  stage: test
+  image: node:${NODE_VERSION}
+  before_script:
+    - cd frontend
+    - npm ci
+  script:
+    - NEXTAUTH_SECRET=gitlab-ci-secret NEXTAUTH_URL=http://localhost:3000 BACKEND_API_URL=http://127.0.0.1:8000/api/v1 NEXT_PUBLIC_API_BASE_URL=http://127.0.0.1:8000/api/v1 npm run build
+
+docker_build_and_push:
+  stage: build
+  image: google/cloud-sdk:slim
+  services:
+    - docker:24.0.7-dind
+  before_script:
+    - echo "$GCP_SERVICE_ACCOUNT_KEY" > /tmp/gcp-key.json
+    - gcloud auth activate-service-account --key-file=/tmp/gcp-key.json
+    - gcloud config set project "$GCP_PROJECT_ID"
+    - gcloud auth configure-docker "${GAR_LOCATION}-docker.pkg.dev" --quiet
+  script:
+    - BACKEND_IMAGE_URI="${GAR_LOCATION}-docker.pkg.dev/${GCP_PROJECT_ID}/${GAR_REPOSITORY}/${BACKEND_IMAGE_NAME}:${CI_COMMIT_SHA}"
+    - FRONTEND_IMAGE_URI="${GAR_LOCATION}-docker.pkg.dev/${GCP_PROJECT_ID}/${GAR_REPOSITORY}/${FRONTEND_IMAGE_NAME}:${CI_COMMIT_SHA}"
+    - docker build -t "$BACKEND_IMAGE_URI" .
+    - docker build -f frontend/Dockerfile -t "$FRONTEND_IMAGE_URI" .
+    - docker push "$BACKEND_IMAGE_URI"
+    - docker push "$FRONTEND_IMAGE_URI"
+  rules:
+    - if: '$CI_COMMIT_BRANCH'
+
+deploy_gke:
+  stage: deploy
+  image: google/cloud-sdk:slim
+  before_script:
+    - echo "$GCP_SERVICE_ACCOUNT_KEY" > /tmp/gcp-key.json
+    - gcloud auth activate-service-account --key-file=/tmp/gcp-key.json
+    - gcloud config set project "$GCP_PROJECT_ID"
+    - gcloud container clusters get-credentials "$GKE_CLUSTER_NAME" --region "$GKE_REGION"
+  script:
+    - kubectl apply -f k8s/namespace.yaml
+    - kubectl create namespace resumelift --dry-run=client -o yaml | kubectl apply -f -
+    - |
+      kubectl create secret generic resumelift-secrets \
+        --namespace resumelift \
+        --from-literal=JWT_SECRET_KEY="$JWT_SECRET_KEY" \
+        --from-literal=NEXTAUTH_SECRET="$NEXTAUTH_SECRET" \
+        --from-literal=GOOGLE_API_KEY="$GOOGLE_API_KEY" \
+        --from-literal=GOOGLE_GENERATIVE_AI_API_KEY="$GOOGLE_GENERATIVE_AI_API_KEY" \
+        --from-literal=GOOGLE_CLIENT_ID="$GOOGLE_CLIENT_ID" \
+        --from-literal=GOOGLE_CLIENT_SECRET="$GOOGLE_CLIENT_SECRET" \
+        --from-literal=STRIPE_SECRET_KEY="$STRIPE_SECRET_KEY" \
+        --from-literal=STRIPE_WEBHOOK_SECRET="$STRIPE_WEBHOOK_SECRET" \
+        --from-literal=STRIPE_PRO_PRICE_ID="$STRIPE_PRO_PRICE_ID" \
+        --from-literal=STRIPE_PREMIUM_PRICE_ID="$STRIPE_PREMIUM_PRICE_ID" \
+        --dry-run=client -o yaml | kubectl apply -f -
+    - kubectl apply -f k8s/configmap.yaml
+    - kubectl apply -f k8s/backend-deployment.yaml
+    - kubectl apply -f k8s/backend-service.yaml
+    - kubectl apply -f k8s/frontend-deployment.yaml
+    - kubectl apply -f k8s/frontend-service.yaml
+    - kubectl apply -f k8s/ingress.yaml
+    - kubectl set image deployment/resumelift-backend resumelift-backend="${GAR_LOCATION}-docker.pkg.dev/${GCP_PROJECT_ID}/${GAR_REPOSITORY}/${BACKEND_IMAGE_NAME}:${CI_COMMIT_SHA}" -n resumelift
+    - kubectl set image deployment/resumelift-frontend resumelift-frontend="${GAR_LOCATION}-docker.pkg.dev/${GCP_PROJECT_ID}/${GAR_REPOSITORY}/${FRONTEND_IMAGE_NAME}:${CI_COMMIT_SHA}" -n resumelift
+    - kubectl rollout status deployment/resumelift-backend -n resumelift
+    - kubectl rollout status deployment/resumelift-frontend -n resumelift
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "main"'

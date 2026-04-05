@@ -1,0 +1,201 @@
+# ResumeLift deployment commands for GCP project: samyak-492414
+#
+# Important:
+# 1. This deploy target is GKE, not GCS. GCS is storage only.
+# 2. Replace the placeholder values below before running the commands.
+# 3. These commands assume:
+#    - region: us-central1
+#    - Artifact Registry repo: resumelift
+#    - GKE cluster: resumelift-prod
+#    - Kubernetes namespace: resumelift
+#
+# Suggested production stack:
+# - GKE for containers
+# - Cloud SQL for Postgres
+# - Hosted Qdrant for vectors
+# - Gemini API for chat + embeddings
+
+export PROJECT_ID="samyak-492414"
+export REGION="us-central1"
+export GAR_REPOSITORY="resumelift"
+export CLUSTER_NAME="resumelift-prod"
+export NAMESPACE="resumelift"
+
+export BACKEND_IMAGE="us-central1-docker.pkg.dev/${PROJECT_ID}/${GAR_REPOSITORY}/resumelift-backend:latest"
+export FRONTEND_IMAGE="us-central1-docker.pkg.dev/${PROJECT_ID}/${GAR_REPOSITORY}/resumelift-frontend:latest"
+
+# Replace these before use
+export APP_DOMAIN="app.example.com"
+export API_DOMAIN="api.example.com"
+export DATABASE_URL="postgresql+psycopg://USER:PASSWORD@POSTGRES_HOST:5432/resumelift"
+export QDRANT_URL="https://YOUR-QDRANT-ENDPOINT"
+export QDRANT_API_KEY="YOUR_QDRANT_API_KEY"
+export JWT_SECRET_KEY="REPLACE_WITH_A_LONG_RANDOM_SECRET"
+export NEXTAUTH_SECRET="REPLACE_WITH_A_LONG_RANDOM_SECRET"
+export GOOGLE_API_KEY="YOUR_GEMINI_API_KEY"
+export GOOGLE_GENERATIVE_AI_API_KEY="YOUR_GEMINI_API_KEY"
+export GOOGLE_CLIENT_ID="YOUR_GOOGLE_OAUTH_CLIENT_ID"
+export GOOGLE_CLIENT_SECRET="YOUR_GOOGLE_OAUTH_CLIENT_SECRET"
+export STRIPE_SECRET_KEY="YOUR_STRIPE_SECRET_KEY"
+export STRIPE_WEBHOOK_SECRET="YOUR_STRIPE_WEBHOOK_SECRET"
+export STRIPE_PRO_PRICE_ID="YOUR_STRIPE_PRO_PRICE_ID"
+export STRIPE_PREMIUM_PRICE_ID="YOUR_STRIPE_PREMIUM_PRICE_ID"
+
+# ------------------------------------------------------------------
+# 1. Authenticate and select the project
+# ------------------------------------------------------------------
+
+gcloud auth login
+gcloud config set project "${PROJECT_ID}"
+
+# ------------------------------------------------------------------
+# 2. Enable required APIs
+# ------------------------------------------------------------------
+
+gcloud services enable \
+  artifactregistry.googleapis.com \
+  compute.googleapis.com \
+  container.googleapis.com \
+  sqladmin.googleapis.com
+
+# ------------------------------------------------------------------
+# 3. Create Artifact Registry repository
+# ------------------------------------------------------------------
+
+gcloud artifacts repositories create "${GAR_REPOSITORY}" \
+  --repository-format=docker \
+  --location="${REGION}" \
+  --description="ResumeLift container images"
+
+gcloud auth configure-docker "${REGION}-docker.pkg.dev"
+
+# ------------------------------------------------------------------
+# 4. Build and push backend image
+# ------------------------------------------------------------------
+
+docker build -t "${BACKEND_IMAGE}" .
+docker push "${BACKEND_IMAGE}"
+
+# ------------------------------------------------------------------
+# 5. Build and push frontend image
+# ------------------------------------------------------------------
+
+docker build -f frontend/Dockerfile -t "${FRONTEND_IMAGE}" .
+docker push "${FRONTEND_IMAGE}"
+
+# ------------------------------------------------------------------
+# 6. Create a GKE Autopilot cluster
+# ------------------------------------------------------------------
+
+gcloud container clusters create-auto "${CLUSTER_NAME}" \
+  --region "${REGION}"
+
+gcloud container clusters get-credentials "${CLUSTER_NAME}" \
+  --region "${REGION}"
+
+# ------------------------------------------------------------------
+# 7. Create the Kubernetes namespace
+# ------------------------------------------------------------------
+
+kubectl apply -f k8s/namespace.yaml
+
+# ------------------------------------------------------------------
+# 8. Create Kubernetes secrets
+# ------------------------------------------------------------------
+
+kubectl create secret generic resumelift-secrets \
+  --namespace "${NAMESPACE}" \
+  --from-literal=JWT_SECRET_KEY="${JWT_SECRET_KEY}" \
+  --from-literal=NEXTAUTH_SECRET="${NEXTAUTH_SECRET}" \
+  --from-literal=GOOGLE_API_KEY="${GOOGLE_API_KEY}" \
+  --from-literal=GOOGLE_GENERATIVE_AI_API_KEY="${GOOGLE_GENERATIVE_AI_API_KEY}" \
+  --from-literal=GOOGLE_CLIENT_ID="${GOOGLE_CLIENT_ID}" \
+  --from-literal=GOOGLE_CLIENT_SECRET="${GOOGLE_CLIENT_SECRET}" \
+  --from-literal=STRIPE_SECRET_KEY="${STRIPE_SECRET_KEY}" \
+  --from-literal=STRIPE_WEBHOOK_SECRET="${STRIPE_WEBHOOK_SECRET}" \
+  --from-literal=STRIPE_PRO_PRICE_ID="${STRIPE_PRO_PRICE_ID}" \
+  --from-literal=STRIPE_PREMIUM_PRICE_ID="${STRIPE_PREMIUM_PRICE_ID}" \
+  --dry-run=client -o yaml | kubectl apply -f -
+
+# ------------------------------------------------------------------
+# 9. Update k8s/configmap.yaml before applying
+# ------------------------------------------------------------------
+#
+# Replace these values in k8s/configmap.yaml:
+# - https://app.example.com            -> https://${APP_DOMAIN}
+# - https://api.example.com/api/v1     -> https://${API_DOMAIN}/api/v1
+# - DATABASE_URL placeholder           -> ${DATABASE_URL}
+# - QDRANT_URL placeholder             -> ${QDRANT_URL}
+# - LLM_PROVIDER                       -> google
+# - EMBEDDING_PROVIDER                 -> google
+# - GOOGLE_CHAT_MODEL                  -> gemini-2.5-flash
+# - GOOGLE_EMBEDDING_MODEL             -> gemini-embedding-001
+
+# macOS helper commands:
+sed -i '' "s|https://app.example.com|https://${APP_DOMAIN}|g" k8s/configmap.yaml
+sed -i '' "s|https://api.example.com/api/v1|https://${API_DOMAIN}/api/v1|g" k8s/configmap.yaml
+sed -i '' "s|postgresql+psycopg://resumelift:change-me@postgres.default.svc.cluster.local:5432/resumelift|${DATABASE_URL}|g" k8s/configmap.yaml
+sed -i '' "s|http://qdrant.default.svc.cluster.local:6333|${QDRANT_URL}|g" k8s/configmap.yaml
+
+# ------------------------------------------------------------------
+# 10. Apply Kubernetes manifests
+# ------------------------------------------------------------------
+
+kubectl apply -f k8s/configmap.yaml
+kubectl apply -f k8s/backend-deployment.yaml
+kubectl apply -f k8s/backend-service.yaml
+kubectl apply -f k8s/frontend-deployment.yaml
+kubectl apply -f k8s/frontend-service.yaml
+kubectl apply -f k8s/ingress.yaml
+
+# ------------------------------------------------------------------
+# 11. Set the real container images
+# ------------------------------------------------------------------
+
+kubectl set image deployment/resumelift-backend \
+  resumelift-backend="${BACKEND_IMAGE}" \
+  -n "${NAMESPACE}"
+
+kubectl set image deployment/resumelift-frontend \
+  resumelift-frontend="${FRONTEND_IMAGE}" \
+  -n "${NAMESPACE}"
+
+# ------------------------------------------------------------------
+# 12. Wait for rollout
+# ------------------------------------------------------------------
+
+kubectl rollout status deployment/resumelift-backend -n "${NAMESPACE}"
+kubectl rollout status deployment/resumelift-frontend -n "${NAMESPACE}"
+
+# ------------------------------------------------------------------
+# 13. Check services and ingress
+# ------------------------------------------------------------------
+
+kubectl get pods -n "${NAMESPACE}"
+kubectl get svc -n "${NAMESPACE}"
+kubectl get ingress -n "${NAMESPACE}"
+
+# ------------------------------------------------------------------
+# Optional: build using explicit tags instead of latest
+# ------------------------------------------------------------------
+#
+# export TAG="$(git rev-parse --short HEAD)"
+# export BACKEND_IMAGE="us-central1-docker.pkg.dev/${PROJECT_ID}/${GAR_REPOSITORY}/resumelift-backend:${TAG}"
+# export FRONTEND_IMAGE="us-central1-docker.pkg.dev/${PROJECT_ID}/${GAR_REPOSITORY}/resumelift-frontend:${TAG}"
+# docker build -t "${BACKEND_IMAGE}" .
+# docker push "${BACKEND_IMAGE}"
+# docker build -f frontend/Dockerfile -t "${FRONTEND_IMAGE}" .
+# docker push "${FRONTEND_IMAGE}"
+
+# ------------------------------------------------------------------
+# GitLab / Jenkins notes
+# ------------------------------------------------------------------
+#
+# GitLab CI pipeline file:
+#   .gitlab-ci.yml
+#
+# Jenkins pipeline file:
+#   Jenkinsfile
+#
+# Both are already scaffolded in this repo. Configure the same secrets there
+# that you used above for Kubernetes and Artifact Registry.

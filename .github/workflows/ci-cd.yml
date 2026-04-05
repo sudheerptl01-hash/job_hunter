@@ -1,0 +1,198 @@
+name: ci-cd
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+
+env:
+  PYTHON_VERSION: "3.11"
+  NODE_VERSION: "20"
+  IMAGE_NAME: resumelift-backend
+
+jobs:
+  backend-test:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v3
+        with:
+          enable-cache: true
+
+      - name: Install backend dependencies
+        run: |
+          uv pip install --system -r backend/requirements.txt
+          uv pip install --system pytest httpx
+
+      - name: Run backend tests
+        run: pytest backend/tests
+
+      - name: Compile backend
+        run: python -m compileall backend/app backend/tests
+
+  frontend-build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: frontend/package.json
+
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm install
+
+      - name: Lint frontend
+        working-directory: frontend
+        run: npm run lint
+
+      - name: Build frontend
+        working-directory: frontend
+        env:
+          BACKEND_API_URL: http://127.0.0.1:8000/api/v1
+          NEXT_PUBLIC_API_BASE_URL: http://127.0.0.1:8000/api/v1
+          NEXTAUTH_URL: http://127.0.0.1:3000
+          NEXTAUTH_SECRET: ci-nextauth-secret
+          AI_PROVIDER: ollama
+        run: npm run build
+
+  backend-docker:
+    runs-on: ubuntu-latest
+    needs:
+      - backend-test
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Build backend image
+        run: docker build -t "${IMAGE_NAME}:ci" .
+
+  deploy-frontend:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    needs:
+      - frontend-build
+    env:
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+      VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+      VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Install Vercel CLI
+        run: npm install --global vercel@latest
+
+      - name: Deploy frontend to Vercel
+        if: env.VERCEL_TOKEN != '' && env.VERCEL_ORG_ID != '' && env.VERCEL_PROJECT_ID != ''
+        run: vercel --cwd frontend --prod --token "$VERCEL_TOKEN" --yes
+
+      - name: Skip frontend deploy when Vercel secrets are missing
+        if: env.VERCEL_TOKEN == '' || env.VERCEL_ORG_ID == '' || env.VERCEL_PROJECT_ID == ''
+        run: echo "Skipping Vercel deployment because one or more Vercel secrets are missing."
+
+  deploy-backend:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    needs:
+      - backend-docker
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      GAR_LOCATION: ${{ secrets.GAR_LOCATION }}
+      GCP_PROJECT_ID: ${{ secrets.GCP_PROJECT_ID }}
+      GAR_REPOSITORY: ${{ secrets.GAR_REPOSITORY }}
+      CLOUD_RUN_SERVICE: ${{ secrets.CLOUD_RUN_SERVICE }}
+      CLOUD_RUN_REGION: ${{ secrets.CLOUD_RUN_REGION }}
+      GCP_SERVICE_ACCOUNT: ${{ secrets.GCP_SERVICE_ACCOUNT }}
+      GCP_WORKLOAD_IDENTITY_PROVIDER: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      JWT_SECRET_KEY: ${{ secrets.JWT_SECRET_KEY }}
+      FRONTEND_APP_URL: ${{ secrets.FRONTEND_APP_URL }}
+      QDRANT_URL: ${{ secrets.QDRANT_URL }}
+      QDRANT_API_KEY: ${{ secrets.QDRANT_API_KEY }}
+      OLLAMA_BASE_URL: ${{ secrets.OLLAMA_BASE_URL }}
+      LLM_PROVIDER: ${{ secrets.LLM_PROVIDER }}
+      EMBEDDING_PROVIDER: ${{ secrets.EMBEDDING_PROVIDER }}
+      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      STRIPE_SECRET_KEY: ${{ secrets.STRIPE_SECRET_KEY }}
+      STRIPE_WEBHOOK_SECRET: ${{ secrets.STRIPE_WEBHOOK_SECRET }}
+      STRIPE_PRO_PRICE_ID: ${{ secrets.STRIPE_PRO_PRICE_ID }}
+      STRIPE_PREMIUM_PRICE_ID: ${{ secrets.STRIPE_PREMIUM_PRICE_ID }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Validate deployment secrets
+        id: validate
+        run: |
+          missing=0
+          for value in "$GAR_LOCATION" "$GCP_PROJECT_ID" "$GAR_REPOSITORY" "$CLOUD_RUN_SERVICE" "$CLOUD_RUN_REGION" "$GCP_SERVICE_ACCOUNT" "$GCP_WORKLOAD_IDENTITY_PROVIDER" "$DATABASE_URL" "$JWT_SECRET_KEY" "$FRONTEND_APP_URL" "$QDRANT_URL"; do
+            if [ -z "$value" ]; then
+              missing=1
+            fi
+          done
+          echo "missing=$missing" >> "$GITHUB_OUTPUT"
+
+      - name: Authenticate to Google Cloud
+        if: steps.validate.outputs.missing == '0'
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ env.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ env.GCP_SERVICE_ACCOUNT }}
+
+      - name: Set up gcloud
+        if: steps.validate.outputs.missing == '0'
+        uses: google-github-actions/setup-gcloud@v2
+
+      - name: Configure Docker for Artifact Registry
+        if: steps.validate.outputs.missing == '0'
+        run: gcloud auth configure-docker "${GAR_LOCATION}-docker.pkg.dev" --quiet
+
+      - name: Build and push backend image
+        if: steps.validate.outputs.missing == '0'
+        run: |
+          IMAGE_URI="${GAR_LOCATION}-docker.pkg.dev/${GCP_PROJECT_ID}/${GAR_REPOSITORY}/${IMAGE_NAME}:${GITHUB_SHA}"
+          docker build -t "$IMAGE_URI" .
+          docker push "$IMAGE_URI"
+          echo "IMAGE_URI=$IMAGE_URI" >> "$GITHUB_ENV"
+
+      - name: Deploy backend to Cloud Run
+        if: steps.validate.outputs.missing == '0'
+        run: |
+          gcloud run deploy "$CLOUD_RUN_SERVICE" \
+            --image "$IMAGE_URI" \
+            --region "$CLOUD_RUN_REGION" \
+            --platform managed \
+            --allow-unauthenticated \
+            --set-env-vars "APP_ENV=production,DATABASE_URL=${DATABASE_URL},JWT_SECRET_KEY=${JWT_SECRET_KEY},FRONTEND_APP_URL=${FRONTEND_APP_URL},QDRANT_URL=${QDRANT_URL},QDRANT_API_KEY=${QDRANT_API_KEY},LLM_PROVIDER=${LLM_PROVIDER:-ollama},EMBEDDING_PROVIDER=${EMBEDDING_PROVIDER:-ollama},OLLAMA_BASE_URL=${OLLAMA_BASE_URL},OLLAMA_CHAT_MODEL=llama3.1:8b,OLLAMA_EMBEDDING_MODEL=nomic-embed-text,OPENAI_API_KEY=${OPENAI_API_KEY},ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY},STRIPE_SECRET_KEY=${STRIPE_SECRET_KEY},STRIPE_WEBHOOK_SECRET=${STRIPE_WEBHOOK_SECRET},STRIPE_PRO_PRICE_ID=${STRIPE_PRO_PRICE_ID},STRIPE_PREMIUM_PRICE_ID=${STRIPE_PREMIUM_PRICE_ID}"
+
+      - name: Skip backend deploy when GCP secrets are missing
+        if: steps.validate.outputs.missing != '0'
+        run: echo "Skipping Cloud Run deployment because one or more GCP secrets are missing."

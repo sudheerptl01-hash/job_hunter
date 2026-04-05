@@ -1,0 +1,13 @@
+Score from 0 to 100 using this guidance:
+- 90-100: exceptional fit, strong evidence for the benchmark
+- 75-89: solid fit with a few notable gaps
+- 60-74: partial fit, needs stronger positioning or skill depth
+- 40-59: weak fit, significant skills or experience gaps
+- 0-39: poor fit for the benchmark
+
+Weigh:
+- skill alignment
+- seniority alignment
+- evidence of outcomes and impact
+- clarity of positioning
+

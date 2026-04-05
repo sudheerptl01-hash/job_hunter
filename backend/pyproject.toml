@@ -1,0 +1,40 @@
+[project]
+name = "resumelift-backend"
+version = "0.1.0"
+description = "FastAPI backend for AI-powered resume analysis and job matching."
+readme = "../README.md"
+requires-python = ">=3.11,<3.14"
+dependencies = [
+  "argon2-cffi>=23.1.0,<24.0.0",
+  "email-validator>=2.2.0,<3.0.0",
+  "fastapi>=0.115.0,<1.0.0",
+  "google-auth>=2.35.0,<3.0.0",
+  "langchain>=0.3.0,<0.4.0",
+  "langchain-anthropic>=0.3.0,<0.4.0",
+  "langchain-core>=0.3.0,<0.4.0",
+  "langchain-google-genai>=2.0.0,<3.0.0",
+  "langchain-openai>=0.2.0,<0.3.0",
+  "langchain-ollama>=0.2.0,<0.3.0",
+  "langchain-text-splitters>=0.3.0,<0.4.0",
+  "pwdlib>=0.3.0,<1.0.0",
+  "pydantic-settings>=2.5.2,<3.0.0",
+  "pypdf>=5.0.0,<6.0.0",
+  "python-jose[cryptography]>=3.3.0,<4.0.0",
+  "python-multipart>=0.0.9,<1.0.0",
+  "pyotp>=2.9.0,<3.0.0",
+  "qdrant-client>=1.11.0,<2.0.0",
+  "psycopg[binary]>=3.2.0,<4.0.0",
+  "sqlalchemy>=2.0.36,<3.0.0",
+  "stripe>=11.1.0,<12.0.0",
+  "uvicorn[standard]>=0.30.0,<1.0.0",
+]
+
+[project.optional-dependencies]
+dev = [
+  "httpx>=0.27.0,<1.0.0",
+  "pytest>=8.3.0,<9.0.0",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"

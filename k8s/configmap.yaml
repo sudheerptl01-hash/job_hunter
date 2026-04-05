@@ -1,0 +1,23 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: resumelift-config
+  namespace: resumelift
+data:
+  APP_ENV: "production"
+  API_PREFIX: "/api/v1"
+  HOST: "0.0.0.0"
+  PORT: "8080"
+  LOG_LEVEL: "INFO"
+  FRONTEND_APP_URL: "https://app.example.com"
+  CORS_ORIGINS: "https://app.example.com"
+  DATABASE_URL: "postgresql+psycopg://resumelift:change-me@postgres.default.svc.cluster.local:5432/resumelift"
+  QDRANT_URL: "http://qdrant.default.svc.cluster.local:6333"
+  LLM_PROVIDER: "google"
+  EMBEDDING_PROVIDER: "google"
+  GOOGLE_CHAT_MODEL: "gemini-2.5-flash"
+  GOOGLE_EMBEDDING_MODEL: "gemini-embedding-001"
+  BACKEND_API_URL: "https://api.example.com/api/v1"
+  NEXT_PUBLIC_API_BASE_URL: "https://api.example.com/api/v1"
+  NEXTAUTH_URL: "https://app.example.com"
+  AI_PROVIDER: "google"

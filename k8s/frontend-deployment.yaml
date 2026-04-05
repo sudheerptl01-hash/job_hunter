@@ -1,0 +1,44 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: resumelift-frontend
+  namespace: resumelift
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: resumelift-frontend
+  template:
+    metadata:
+      labels:
+        app: resumelift-frontend
+    spec:
+      containers:
+        - name: resumelift-frontend
+          image: us-central1-docker.pkg.dev/PROJECT_ID/REPOSITORY/resumelift-frontend:latest
+          ports:
+            - containerPort: 3000
+          envFrom:
+            - configMapRef:
+                name: resumelift-config
+            - secretRef:
+                name: resumelift-secrets
+          readinessProbe:
+            httpGet:
+              path: /
+              port: 3000
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /
+              port: 3000
+            initialDelaySeconds: 20
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: "250m"
+              memory: "384Mi"
+            limits:
+              cpu: "1000m"
+              memory: "768Mi"

@@ -1,0 +1,15 @@
+Comparison mode: {comparison_mode}
+Reference label: {reference_label}
+
+Reference context:
+{reference_context}
+
+Top role matches:
+{role_matches}
+
+Use the reference context to:
+- explain fit against the benchmark
+- identify strengths already proven in the resume
+- identify missing skills or experience gaps
+- tailor the suggestions for job-market competitiveness
+

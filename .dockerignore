@@ -1,0 +1,12 @@
+.git
+.github
+.venv
+node_modules
+frontend/.next
+frontend/node_modules
+backend/.venv
+backend/.pytest_cache
+backend/data/qdrant
+backend/data/uploads
+.env
+.env.local
